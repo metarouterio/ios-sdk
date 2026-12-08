@@ -15,7 +15,8 @@ import Foundation
 /// page-visible surface identical across platforms. Native replies are delivered by
 /// evaluating a call that fires `onmessage`.
 ///
-/// - The wrapper self-checks `location.origin` against the allowlist and defines nothing
+/// - The wrapper self-checks `location.origin` against the allowlist (exact and
+///   `*.` subdomain rules, via `OriginRules.jsMatcher`) and defines nothing
 ///   on non-allowlisted pages. Unlike Android there is no platform-side origin scoping on
 ///   the message handler, so this check plus the native frame-origin check carry the
 ///   security model together.
@@ -72,7 +73,8 @@ internal enum BridgeWrapperScript {
         (function() {
           'use strict';
           var ALLOWED_ORIGINS = \(originsJsArray);
-          if (ALLOWED_ORIGINS.indexOf(location.origin) === -1) { return; }
+          var originAllowed = \(OriginRules.jsMatcher);
+          if (!originAllowed(ALLOWED_ORIGINS, location.origin)) { return; }
           if (window.\(bridgeObjectName)) { return; }
 
           if (!window.\(nativeChannelName)) {

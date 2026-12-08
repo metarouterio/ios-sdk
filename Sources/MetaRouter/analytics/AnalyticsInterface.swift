@@ -82,13 +82,15 @@ public protocol AnalyticsInterface: AnyObject, Sendable {
     /// explicit hand-off. Main-actor-isolated because WebView configuration is
     /// main-thread work; create the WebView and attach in the same place.
     ///
-    /// Origins must be explicit (`https://host[:port]`); the wildcard `"*"` is
-    /// rejected, since origin scoping is what keeps arbitrary pages from injecting
-    /// events into the native queue.
+    /// Origins are exact (`https://host[:port]`) or subdomain wildcards
+    /// (`https://*.domain[:port]`, matching subdomains at any depth but not the bare
+    /// domain). A bare `"*"`, `www.*`, or `*.com` is rejected, since origin scoping is
+    /// what keeps arbitrary pages from injecting events into the native queue; one
+    /// invalid rule makes the whole call be ignored with a warning.
     ///
     /// - Parameters:
     ///   - webView: The host-owned WebView to bridge
-    ///   - allowedOrigins: Explicit page origins allowed to produce events
+    ///   - allowedOrigins: Page origin rules allowed to produce events
     @MainActor
     func attachWebView(_ webView: WKWebView, allowedOrigins: [String])
 

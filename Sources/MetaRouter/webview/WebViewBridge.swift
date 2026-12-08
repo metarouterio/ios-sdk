@@ -17,12 +17,6 @@ import WebKit
 @MainActor
 internal enum WebViewBridge {
 
-    // Origin rules must be scheme://host[:port] — anything else (paths, trailing
-    // slashes, wildcards) silently never matches the exact-origin checks. The host
-    // alternation carries bracketed IPv6 literals so http://[::1]:3000 reaches the
-    // loopback check below instead of being rejected as a malformed rule.
-    private static let originRule = "^https?://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:]+\\])(:\\d+)?$"
-
     // WebKit retains the registered handler for the userContentController's lifetime;
     // tracking attached WebViews weakly means a destroyed WebView is never pinned by
     // this bookkeeping, and a duplicate attach warns instead of re-registering.
@@ -49,21 +43,20 @@ internal enum WebViewBridge {
         // case-variant scheme would otherwise be rejected as a format problem the
         // host doesn't have — and everything downstream reasons about one list.
         let origins = normalizeOriginRules(allowedOrigins)
-        let invalid = origins.filter {
-            $0.range(of: originRule, options: .regularExpression) == nil
-        }
+        let invalid = origins.filter { !OriginRules.isValid($0) }
         if !invalid.isEmpty {
-            // Origin scoping is the bridge's security boundary; a wildcard would let
-            // any page loaded in this WebView (ads, redirects, hijacked navigation)
-            // inject events into the native queue.
+            // Origin scoping is the bridge's security boundary; a bare wildcard would
+            // let any page loaded in this WebView (ads, redirects, hijacked navigation)
+            // inject events into the native queue. One bad rule rejects the whole
+            // attach rather than silently bridging a narrower allowlist than intended.
             Logger.warn(
                 "attachWebView rejects invalid origin rules \(invalid) — "
-                    + "use explicit scheme://host[:port] origins."
+                    + "use scheme://host[:port] or scheme://*.domain[:port] origins."
             )
             return false
         }
         let insecure = origins.filter { origin in
-            // Origins here already passed the rule pattern, so URL parsing cannot fail
+            // Origins here already passed the rule patterns, so URL parsing cannot fail
             // in practice; an unparseable http rule warns rather than slipping through.
             origin.hasPrefix("http://") && !LoopbackHost.isLoopback(URL(string: origin)?.host ?? "")
         }
@@ -134,7 +127,7 @@ internal enum WebViewBridge {
         let controller = webView.configuration.userContentController
         let handler = BridgeScriptMessageHandler(
             processor: processor,
-            allowedOrigins: Set(allowedOrigins)
+            allowedOrigins: allowedOrigins
         )
 
         // Build the script FIRST: it is the only step here that can throw, and the
@@ -170,9 +163,9 @@ internal enum WebViewBridge {
 internal final class BridgeScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
     private let processor: BridgeMessageProcessor
-    private let allowedOrigins: Set<String>
+    private let allowedOrigins: [String]
 
-    init(processor: BridgeMessageProcessor, allowedOrigins: Set<String>) {
+    init(processor: BridgeMessageProcessor, allowedOrigins: [String]) {
         self.processor = processor
         self.allowedOrigins = allowedOrigins
     }
@@ -215,7 +208,7 @@ internal final class BridgeScriptMessageHandler: NSObject, WKScriptMessageHandle
     /// Returns nil when no reply should be sent (non-allowlisted frame, non-string
     /// body) — a hostile frame gets silence, not an oracle.
     func processReceived(body: Any, originString: String) -> BridgeReply? {
-        guard allowedOrigins.contains(originString) else {
+        guard OriginRules.matches(originString, rules: allowedOrigins) else {
             // The native half of the security model (the wrapper's location.origin
             // self-check is the page half). Debug-level: a hostile page could spam
             // this, so it must not flood production logs.
