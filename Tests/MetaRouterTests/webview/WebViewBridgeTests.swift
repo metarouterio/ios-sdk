@@ -87,6 +87,15 @@ final class WebViewBridgeTests: XCTestCase {
     }
 
     @MainActor
+    func testWildcardRulesNormalizeLikeExactRules() {
+        XCTAssertEqual(
+            WebViewBridge.normalizeOriginRules(["HTTPS://*.EXAMPLE.COM:443", "HTTP://*.Example.com:80"]),
+            ["https://*.example.com", "http://*.example.com"]
+        )
+        XCTAssertTrue(OriginRules.matches("https://a.example.com", rules: WebViewBridge.normalizeOriginRules(["HTTPS://*.EXAMPLE.COM:443"])))
+    }
+
+    @MainActor
     func testOneInvalidRuleRejectsTheWholeAttachEvenAlongsideValidWildcards() {
         let webView = WKWebView()
         let (_, processor) = makeProcessor()

@@ -24,10 +24,13 @@ internal enum OriginRules {
     // The host alternation carries bracketed IPv6 literals so http://[::1]:3000 reaches
     // the loopback check instead of being rejected as a malformed rule. The wildcard
     // form needs at least two labels after `*.` and a last label starting with a
-    // letter, so it cannot cover a single-label TLD or an IP address range.
-    private static let exactPattern = "^https?://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:]+\\])(:\\d+)?$"
+    // letter, so it cannot cover a single-label TLD or an IP address range. Ports
+    // have no leading zero: both checks compare origin strings, so `:0443` would pass
+    // validation and then never match the `:443`-less origin a page reports. Hosts
+    // are ASCII; internationalized domains go in punycode (`xn--…`).
+    private static let exactPattern = "^https?://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:]+\\])(:[1-9]\\d{0,4})?$"
     private static let wildcardPattern =
-        "^https?://\\*\\.[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z][A-Za-z0-9-]*(:\\d+)?$"
+        "^https?://\\*\\.[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z][A-Za-z0-9-]*(:[1-9]\\d{0,4})?$"
 
     // What may stand in for `*`: whole host labels only. Origins never carry
     // userinfo, paths or ports before the host suffix, so anything else is not a

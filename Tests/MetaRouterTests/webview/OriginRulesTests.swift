@@ -18,6 +18,8 @@ final class OriginRulesTests: XCTestCase {
         "https://*.uat.example.dev",
         "https://*.example.com:8443",
         "https://*.example.co.uk",
+        "https://*.xn--bcher-kva.de",  // punycode domain
+        "https://example.com:65535",
     ]
 
     static let invalidRules = [
@@ -37,6 +39,11 @@ final class OriginRulesTests: XCTestCase {
         "ftp://*.example.com",
         "https://www.example.com/",
         "www.example.com",
+        "https://*.example.com:0443",   // leading-zero port: would never match
+        "https://www.example.com:0443",
+        "https://example.com:0",
+        "https://*.bücher.de",          // non-ASCII: use punycode
+        "https://bücher.de",
     ]
 
     /// (rules, origin, expected)
@@ -64,6 +71,12 @@ final class OriginRulesTests: XCTestCase {
         (["https://*.example.com:8443"], "https://a.example.com:8443", true),
         (["https://*.example.com:8443"], "https://a.example.com", false),
         (["https://*.example.com:8443"], "https://a.example.com:9443", false),
+        // only whole ASCII labels stand in for `*`
+        (["https://*.example.com"], "https://a.example.com.", false),   // trailing dot
+        (["https://*.example.com"], "https://.example.com", false),     // empty head
+        (["https://*.example.com"], "https://a_b.example.com", false),  // underscore
+        (["https://*.example.com"], "https://xn--bcher-kva.example.com", true),  // punycode head
+        (["https://*.xn--bcher-kva.de"], "https://shop.xn--bcher-kva.de", true),
         // non-origins a page can report
         (["https://*.example.com"], "null", false),
         (["https://*.example.com"], "", false),
