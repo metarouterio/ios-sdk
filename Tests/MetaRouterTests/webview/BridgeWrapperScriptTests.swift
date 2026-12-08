@@ -1,3 +1,4 @@
+import JavaScriptCore
 import XCTest
 @testable import MetaRouter
 
@@ -21,7 +22,29 @@ final class BridgeWrapperScriptTests: XCTestCase {
         XCTAssertTrue(
             script.contains(#"var ALLOWED_ORIGINS = ["https://www.metarouter.com","https://booking.metarouter.com"];"#)
         )
-        XCTAssertTrue(script.contains("ALLOWED_ORIGINS.indexOf(location.origin) === -1"))
+        XCTAssertTrue(script.contains("if (!originAllowed(ALLOWED_ORIGINS, location.origin)) { return; }"))
+    }
+
+    /// Runs the assembled wrapper (matcher spliced in) as a page would at document
+    /// start, so a template or matcher change that breaks the script fails here.
+    private func bridgeDefined(rules: [String], pageOrigin: String) throws -> Bool {
+        let context = try XCTUnwrap(JSContext())
+        var exception: String?
+        context.exceptionHandler = { _, value in exception = value?.toString() }
+        context.evaluateScript("var window = this; var location = { origin: '\(pageOrigin)' };")
+        context.evaluateScript(try BridgeWrapperScript.build(allowedOrigins: rules))
+        XCTAssertNil(exception, "wrapper threw for \(pageOrigin)")
+        return context.evaluateScript("typeof window.metarouterBridge === 'object'")?.toBool() ?? false
+    }
+
+    func testAssembledWrapperDefinesTheBridgeOnlyOnMatchingOrigins() throws {
+        let rules = ["https://www.metarouter.com", "https://*.metarouter.dev"]
+
+        XCTAssertTrue(try bridgeDefined(rules: rules, pageOrigin: "https://www.metarouter.com"))
+        XCTAssertTrue(try bridgeDefined(rules: rules, pageOrigin: "https://pay.uat.metarouter.dev"))
+        XCTAssertFalse(try bridgeDefined(rules: rules, pageOrigin: "https://metarouter.dev"))
+        XCTAssertFalse(try bridgeDefined(rules: rules, pageOrigin: "https://evilmetarouter.dev"))
+        XCTAssertFalse(try bridgeDefined(rules: rules, pageOrigin: "null"))
     }
 
     func testScriptPostsThroughTheNativeChannelObject() throws {

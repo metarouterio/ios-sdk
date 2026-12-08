@@ -260,7 +260,7 @@ The analytics client provides the following methods:
 - `getDebugInfo() async`: Get current debug information
 - `setTracing(_ enabled: Bool)`: Enable or disable tracing headers on API requests. When enabled, adds a `Trace: true` header to requests sent from the in-memory queue (not to events sent from disk after a restart or offline period) for backend debugging and diagnostics
 - `recordOpenedURL(_ url: URL, sourceApplication: String?)`: Forward an inbound deep-link URL so the next `Application Opened` event carries `url` and `referring_application` properties. Mirrors UIKit's `application(_:open:options:)` shape. See [Lifecycle Events](#lifecycle-events) for wiring
-- `attachWebView(_ webView: WKWebView, allowedOrigins: [String])`: Capture track/page events emitted by pages inside a host-owned WebView. Main-actor-isolated. See [WebView Bridge](#webview-bridge) for wiring details
+- `attachWebView(_ webView: WKWebView, allowedOrigins: [String])`: Capture track/page events emitted by pages inside a host-owned WebView. Origins are exact (`https://www.example.com`) or subdomain wildcards (`https://*.example.com`). Main-actor-isolated. See [WebView Bridge](#webview-bridge) for wiring details
 - `registerConsentCategories(_ categories: [ConsentCategory])`: Register the consent categories the pipeline gates on and each one's default posture. Call on `MetaRouter.Analytics.shared` before `initialize`. See [Consent](#consent)
 - `setConsent(_ consent: Consent) -> Bool`: Push the user's consent into the SDK. Reconciled against the registered categories, persisted across launches, stamped on every subsequent event as `context.consent`. Usable before `initialize`. Returns `false` when the snapshot was ignored as stale (discardable)
 - `getConsent() -> Consent`: The current reconciled consent. Never nil: the implicit default (`explicit: false`, registered defaults) until the first `setConsent`
@@ -1043,7 +1043,18 @@ MetaRouter.Analytics.shared.attachWebView(webView, allowedOrigins: ["https://www
 webView.load(URLRequest(url: URL(string: "https://www.example.com/checkout")!))
 ```
 
-Origins must be explicit `scheme://host[:port]` rules — no wildcards, paths, or trailing slashes. Origin scoping is the bridge's security boundary: it is what keeps arbitrary pages (ads, redirects) loaded in the same WebView from injecting events into your event stream. WebKit does not scope message channels to origins the way Android's platform API does, so the SDK enforces the allowlist itself, in two places: the injected wrapper defines nothing on non-allowlisted pages, and the native handler independently checks every message's frame origin — a message from a non-allowlisted frame is ignored without a reply.
+Each origin is either an exact `scheme://host[:port]` rule or a subdomain wildcard `scheme://*.domain[:port]` — no paths or trailing slashes:
+
+```swift
+MetaRouter.Analytics.shared.attachWebView(webView, allowedOrigins: [
+    "https://example.com",    // the bare domain itself
+    "https://*.example.com",  // www.example.com, pay.uat.example.com, …
+])
+```
+
+A wildcard matches subdomains at any depth but never the bare domain (list it separately if pages load from it), and only on a label boundary: `https://*.example.com` does not match `https://badexample.com`. Scheme and port must match exactly, as for exact rules. A bare `*`, a `*` anywhere but the leading label (`https://www.*`), and a wildcard over a single label (`https://*.com`) are invalid. Only use a wildcard for a domain you control: the SDK does not know which multi-label suffixes are shared, so a rule like `https://*.co.uk` or `https://*.github.io` would be accepted and let unrelated sites' pages send events. If **any** rule is invalid, the whole `attachWebView` call is ignored with a warning, so nothing is bridged — check the SDK logs for `attachWebView rejects invalid origin rules`.
+
+Origin scoping is the bridge's security boundary: it is what keeps arbitrary pages (ads, redirects) loaded in the same WebView from injecting events into your event stream. WebKit does not scope message channels to origins the way Android's platform API does, so the SDK enforces the allowlist itself, with the same matching rules in two places: the injected wrapper defines nothing on non-allowlisted pages, and the native handler independently checks every message's frame origin — a message from a non-allowlisted frame is ignored without a reply.
 
 ### What the page sees
 

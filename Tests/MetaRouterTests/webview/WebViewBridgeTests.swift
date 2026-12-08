@@ -66,7 +66,38 @@ final class WebViewBridgeTests: XCTestCase {
         XCTAssertFalse(WebViewBridge.attach(webView, allowedOrigins: ["https://x.com/"], processor: processor))
         XCTAssertFalse(WebViewBridge.attach(webView, allowedOrigins: ["https://x.com/path"], processor: processor))
         XCTAssertFalse(WebViewBridge.attach(webView, allowedOrigins: ["x.com"], processor: processor))
-        XCTAssertFalse(WebViewBridge.attach(webView, allowedOrigins: ["https://*.x.com"], processor: processor))
+        XCTAssertFalse(WebViewBridge.attach(webView, allowedOrigins: ["https://www.*"], processor: processor))
+        XCTAssertFalse(WebViewBridge.attach(webView, allowedOrigins: ["https://*.com"], processor: processor))
+        XCTAssertTrue(webView.configuration.userContentController.userScripts.isEmpty)
+    }
+
+    @MainActor
+    func testAttachAcceptsSubdomainWildcardRules() {
+        let webView = WKWebView()
+        let (_, processor) = makeProcessor()
+
+        XCTAssertTrue(WebViewBridge.attach(
+            webView,
+            allowedOrigins: ["https://www.example.com", "https://*.example.com", "https://*.Example.DEV:443"],
+            processor: processor
+        ))
+        let source = webView.configuration.userContentController.userScripts[0].source
+        // Normalized like exact rules: lowercased, default port dropped.
+        XCTAssertTrue(source.contains(#"["https://www.example.com","https://*.example.com","https://*.example.dev"]"#))
+    }
+
+    @MainActor
+    func testOneInvalidRuleRejectsTheWholeAttachEvenAlongsideValidWildcards() {
+        let webView = WKWebView()
+        let (_, processor) = makeProcessor()
+
+        // Strict by design: bridging a narrower allowlist than the host wrote would
+        // fail silently on exactly the pages the bad rule was meant to cover.
+        XCTAssertFalse(WebViewBridge.attach(
+            webView,
+            allowedOrigins: ["https://*.example.com", "https://www.*"],
+            processor: processor
+        ))
         XCTAssertTrue(webView.configuration.userContentController.userScripts.isEmpty)
     }
 
@@ -158,7 +189,7 @@ final class WebViewBridgeTests: XCTestCase {
 
     func testReceivedMessageFlowsThroughTheProcessorAndAcks() {
         let (sink, processor) = makeProcessor()
-        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: Set(origins))
+        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: origins)
 
         let reply = handler.processReceived(
             body: #"{"version":1,"messageId":"m-1","type":"page","name":"page_view","properties":{}}"#,
@@ -172,7 +203,7 @@ final class WebViewBridgeTests: XCTestCase {
 
     func testInvalidMessageIsRejectedWithAReplyAndNeverEnqueued() {
         let (sink, processor) = makeProcessor()
-        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: Set(origins))
+        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: origins)
 
         let reply = handler.processReceived(
             body: "{not json",
@@ -185,7 +216,7 @@ final class WebViewBridgeTests: XCTestCase {
 
     func testNonStringMessageBodyIsIgnoredWithoutAReply() {
         let (sink, processor) = makeProcessor()
-        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: Set(origins))
+        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: origins)
 
         XCTAssertNil(handler.processReceived(body: NSNull(), originString: "https://www.metarouter.com"))
         XCTAssertNil(handler.processReceived(body: 42, originString: "https://www.metarouter.com"))
@@ -194,7 +225,7 @@ final class WebViewBridgeTests: XCTestCase {
 
     func testMessageFromNonAllowlistedFrameIsIgnoredWithoutAReply() {
         let (sink, processor) = makeProcessor()
-        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: Set(origins))
+        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: origins)
 
         // A valid envelope from the wrong frame gets silence, not an oracle: no reply
         // reveals whether the allowlist check or the parser rejected it.
@@ -205,6 +236,17 @@ final class WebViewBridgeTests: XCTestCase {
 
         XCTAssertNil(reply)
         XCTAssertEqual(sink.enqueued.count, 0)
+    }
+
+    func testWildcardRuleAdmitsSubdomainFramesAndNothingElse() {
+        let (sink, processor) = makeProcessor()
+        let handler = BridgeScriptMessageHandler(processor: processor, allowedOrigins: ["https://*.metarouter.com"])
+        let body = #"{"version":1,"messageId":"m-1","type":"track","name":"x"}"#
+
+        XCTAssertNotNil(handler.processReceived(body: body, originString: "https://payment.uat.metarouter.com"))
+        XCTAssertNil(handler.processReceived(body: body, originString: "https://metarouter.com"))
+        XCTAssertNil(handler.processReceived(body: body, originString: "https://evilmetarouter.com"))
+        XCTAssertEqual(sink.enqueued.count, 1)
     }
 
     // MARK: - Reply delivery
