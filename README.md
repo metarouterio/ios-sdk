@@ -1057,7 +1057,9 @@ A wildcard matches subdomains at any depth but never the bare domain (list it se
 A few format details:
 - Write internationalized domains in punycode: `https://*.xn--bcher-kva.de`, not `https://*.bücher.de` (a non-ASCII rule is invalid and the whole call is ignored).
 - Hostnames with an underscore (`https://a_b.example.com`) are not supported: they never match a wildcard and are invalid as exact rules, on every MetaRouter SDK.
-- Ports are written without leading zeros (`:8443`, not `:08443`); a rule without a port matches the scheme's default port only. If **any** rule is invalid, the whole `attachWebView` call is ignored with a warning, so nothing is bridged — check the SDK logs for `attachWebView rejects invalid origin rules`.
+- Ports are written without leading zeros (`:8443`, not `:08443`); a rule without a port matches the scheme's default port only.
+
+If **any** rule is invalid, the whole `attachWebView` call is ignored with a warning, so nothing is bridged — check the SDK logs for `attachWebView rejects invalid origin rules`.
 
 Origin scoping is the bridge's security boundary: it is what keeps arbitrary pages (ads, redirects) loaded in the same WebView from injecting events into your event stream. WebKit does not scope message channels to origins the way Android's platform API does, so the SDK enforces the allowlist itself, with the same matching rules in two places: the injected wrapper defines nothing on non-allowlisted pages, and the native handler independently checks every message's frame origin — a message from a non-allowlisted frame is ignored without a reply.
 
